@@ -5,26 +5,23 @@
 import activityEventImg from "../assets/sections/activity-event.jpg";
 import activityCommunityImg from "../assets/sections/activity-community.jpg";
 import heroCloudImg from "../assets/sections/hero-cloud.png";
-import heroBubblesImg from "../assets/bubbles/hero-bubbles.png";
 import representativeImg from "../assets/members/fuuka.png";
 import { PLACES_PAGE } from "./places";
 import { PLACES_IS_PUBLIC } from "./places-visibility";
 
 export const HERO = {
   cloudImg: heroCloudImg,
-  bubblesImg: heroBubblesImg,
   cloudAlt: "誰もが福祉の一員である",
-  /** SP（横書き）用。配列の各要素が1行 */
+  /**
+   * 横書きはこれで4行。
+   * 縦書きは高さがあるとき [0+1] [2+3] の2列。
+   * 縦が足りないときだけ [0+1] [2] [3] の3列。幅では切り替えない。
+   */
   lines: [
     "誰もが、誰かの幸せを、",
     "気づかないうちに紡いでいる。",
     "そんな幸せの営み＝「福祉」を、",
     "みんなの暮らしの中で表現します。",
-  ],
-  /** PC（縦書き）用。配列の各要素が1カラム */
-  verticalColumns: [
-    "誰もが、誰かの幸せを、気づかないうちに紡いでいる。",
-    "そんな幸せの営み＝「福祉」を、みんなの暮らしの中で表現します。",
   ],
 } as const;
 

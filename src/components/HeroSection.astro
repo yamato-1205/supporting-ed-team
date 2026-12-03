@@ -1,19 +1,42 @@
 ---
+import { bubble1, bubble2, bubble3, bubble4 } from "../data/bubbles";
 import { HERO } from "../data/home";
+
+/** 旧ヒーロー背景（hero-bubbles.png）の並び。x / y は中心。s は大きさの目安 */
+const heroBubbles = [
+  { src: bubble1, x: 9, y: 16, s: 17, o: 0.82, d: "0s" },
+  { src: bubble4, x: 22, y: 11, s: 5.5, o: 0.7, d: "0.12s" },
+  { src: bubble2, x: 46, y: 15, s: 13, o: 0.78, d: "0.04s" },
+  { src: bubble3, x: 57, y: 19, s: 14, o: 0.8, d: "0.14s" },
+  { src: bubble1, x: 90, y: 15, s: 15.5, o: 0.8, d: "0.07s" },
+  { src: bubble4, x: 5, y: 42, s: 5, o: 0.65, d: "0.18s" },
+  { src: bubble2, x: 13, y: 62, s: 15, o: 0.78, d: "0.09s" },
+  { src: bubble3, x: 8, y: 88, s: 14, o: 0.75, d: "0.2s" },
+  { src: bubble4, x: 30, y: 91, s: 6, o: 0.62, d: "0.26s" },
+  { src: bubble1, x: 44, y: 80, s: 13, o: 0.76, d: "0.11s" },
+  { src: bubble2, x: 54, y: 86, s: 11, o: 0.72, d: "0.22s" },
+  { src: bubble4, x: 94, y: 48, s: 5.5, o: 0.66, d: "0.16s" },
+  { src: bubble3, x: 82, y: 68, s: 8, o: 0.7, d: "0.24s" },
+  { src: bubble1, x: 88, y: 84, s: 16, o: 0.82, d: "0.05s" },
+];
 ---
 
-<section
-  id="hero"
-  class="relative min-h-screen overflow-x-hidden bg-no-repeat bg-top bg-center [background-size:auto_100%]"
-  style={`background-image: url('${HERO.bubblesImg.src}');`}
->
-  <!--
-    狭い幅（〜lg未満）: 横書き
-    広い幅: 縦書き。高さ不足時は上を優先し、下はセクションを伸ばしてスクロールで見る
-    （h-screen + overflow-hidden だと上下が見切れるためやめた）
-  -->
+<section id="hero" class="relative min-h-screen overflow-hidden">
+  <div class="pointer-events-none absolute inset-0" aria-hidden="true">
+    {
+      heroBubbles.map((bubble) => (
+        <span
+          class="hero-bubble"
+          style={`--x:${bubble.x};--y:${bubble.y};--s:${bubble.s};--d:${bubble.d};--bubble-opacity:${bubble.o}`}
+        >
+          <img src={bubble.src.src} alt="" decoding="async" />
+        </span>
+      ))
+    }
+  </div>
+
   <div
-    class="lg:hidden flex min-h-screen flex-col items-center justify-center gap-4 px-6 py-[calc(var(--header-height)+1.5rem)]"
+    class="hero-reveal relative z-10 flex min-h-screen flex-col items-center justify-center gap-4 px-6 py-[calc(var(--header-height)+1.5rem)] lg:hidden"
   >
     <img
       src={HERO.cloudImg.src}
@@ -21,69 +44,179 @@ import { HERO } from "../data/home";
       class="pointer-events-none block h-auto w-[85vw] max-h-[42vh] select-none object-contain"
     />
     <div
-      class="heading-3 w-full max-w-[400px] rounded-xl bg-white px-5 py-4"
-      style="line-height: 2.0; color: var(--color-primary);"
+      class="hero-lines heading-3 w-full max-w-[400px] rounded-xl bg-white px-5 py-4 text-[clamp(0.92rem,4.4vw,1.3rem)]"
+      style="color: var(--color-primary);"
     >
       {
-        HERO.lines.map((line, i) => (
-          <>
-            {i > 0 && <br />}
-            {line}
-          </>
+        HERO.lines.map((line) => (
+          <p>{line}</p>
         ))
       }
     </div>
   </div>
 
   <!--
-    PC(lg+): 字間・雲サイズは従来どおり。
-    align-items: safe center → 収まるときは中央、はみ出すときは上基準で下へ伸ばす
+    PC: 右の列が一番上で、左へいくほど下がる。
+    高さがあるときは2列。縦が足りないときだけ3列。幅では切り替えない。
   -->
   <div
-    class="hero-desktop hidden min-h-screen w-full justify-center px-6 pt-[calc(var(--header-height)+2.75rem)] pb-10 lg:flex lg:px-8"
+    class="hero-desktop hero-reveal relative z-10 hidden min-h-screen w-full justify-center px-6 pt-[calc(var(--header-height)+2.75rem)] pb-10 lg:flex lg:px-8"
   >
     <div class="hero-desktop-inner flex items-center gap-3 lg:gap-4">
       <img
         src={HERO.cloudImg.src}
         alt={HERO.cloudAlt}
-        class="pointer-events-none h-auto w-[65vw] shrink-0 select-none object-contain"
+        class="hero-cloud pointer-events-none h-auto w-auto max-w-[65vw] shrink select-none object-contain"
       />
-      <div
-        class="hero-vertical-text heading-3 flex shrink-0 flex-row-reverse rounded-xl bg-white"
-        style="line-height: 2.8; letter-spacing: 0.12em; color: var(--color-primary); padding-top: 20px; padding-bottom: 20px;"
-      >
-        {
-          HERO.verticalColumns.map((column) => (
-            <p class="hero-vertical-col">{column}</p>
-          ))
-        }
+      <div class="hero-vertical-text hero-vertical-tall heading-3 shrink-0 rounded-xl bg-white">
+        <p class="hero-verse">{HERO.lines[0]}{HERO.lines[1]}</p>
+        <p class="hero-verse">{HERO.lines[2]}{HERO.lines[3]}</p>
+      </div>
+      <div class="hero-vertical-text hero-vertical-short heading-3 shrink-0 rounded-xl bg-white">
+        <p class="hero-verse">{HERO.lines[0]}{HERO.lines[1]}</p>
+        <p class="hero-verse">{HERO.lines[2]}</p>
+        <p class="hero-verse">{HERO.lines[3]}</p>
       </div>
     </div>
   </div>
 </section>
 
 <style>
+  .hero-bubble {
+    --bubble-size: min(calc(var(--s) * 1vw), calc(var(--s) * 1.25vh));
+    position: absolute;
+    left: clamp(
+      calc(var(--bubble-size) / 2),
+      calc(var(--x) * 1%),
+      calc(100% - var(--bubble-size) / 2)
+    );
+    top: clamp(
+      calc(var(--header-height) + var(--bubble-size) / 2),
+      calc(var(--y) * 1%),
+      calc(100% - var(--bubble-size) / 2)
+    );
+    width: var(--bubble-size);
+    transform: translate(-50%, -50%);
+  }
+
+  .hero-bubble img {
+    display: block;
+    width: 100%;
+    height: auto;
+    animation:
+      hero-bubble-bloom 0.95s cubic-bezier(0.16, 0.84, 0.28, 1.25) both,
+      bubble-float-sway 5.6s ease-in-out calc(0.95s + var(--d)) infinite;
+    animation-delay: var(--d), calc(0.95s + var(--d));
+  }
+
+  .hero-reveal {
+    animation: hero-reveal 0.7s ease 0.42s both;
+  }
+
+  .hero-lines {
+    line-height: 1.55;
+  }
+
+  .hero-lines p {
+    margin: 0;
+  }
+
+  .hero-lines p + p {
+    margin-top: 0.45em;
+  }
+
   .hero-desktop {
-    /* 中央寄せ。縦に収まらないときは start 扱いにして上を残し、下へ伸ばす */
     align-items: safe center;
   }
 
   .hero-desktop-inner {
     height: max-content;
+    max-width: 100%;
   }
 
-  /*
-    縦書きは親の高さ制限があると次の列へ折り返す。
-    折り返さず1列のまま伸ばし、スクロールで見せる。
-  */
   .hero-vertical-text {
-    height: max-content;
+    writing-mode: vertical-rl;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 14px 10px;
+    line-height: 1.55;
+    letter-spacing: 0.04em;
+    color: var(--color-primary);
   }
 
-  .hero-vertical-col {
-    writing-mode: vertical-rl;
+  .hero-verse {
     margin: 0;
     white-space: nowrap;
-    height: max-content;
+  }
+
+  .hero-verse:nth-child(2) {
+    margin-top: 1.35em;
+  }
+
+  .hero-verse:nth-child(3) {
+    margin-top: 2.7em;
+  }
+
+  .hero-vertical-short {
+    display: none;
+  }
+
+  /* 2列（約690px）がヘッダー込みで画面に入らない高さだけ3列。幅は見ない */
+  @media (max-height: 849px) {
+    .hero-vertical-tall {
+      display: none;
+    }
+
+    .hero-vertical-short {
+      display: block;
+    }
+  }
+
+  /* 幅と高さの両方が十分なときだけ、1画面に収める */
+  @media (min-width: 1180px) and (min-height: 960px) {
+    .hero-cloud {
+      max-height: calc(100svh - var(--header-height) - 5.25rem);
+    }
+
+    .hero-vertical-text {
+      max-height: calc(100svh - var(--header-height) - 5.25rem);
+    }
+  }
+
+  @keyframes hero-bubble-bloom {
+    0% {
+      opacity: 0;
+      transform: translateY(22%) scale(0.18);
+    }
+    58% {
+      opacity: var(--bubble-opacity);
+      transform: translateY(-6%) scale(1.08);
+    }
+    100% {
+      opacity: var(--bubble-opacity);
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes hero-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero-bubble img,
+    .hero-reveal {
+      animation: none;
+    }
+
+    .hero-bubble img {
+      opacity: var(--bubble-opacity);
+    }
   }
 </style>

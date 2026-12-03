@@ -35,7 +35,8 @@
 | サイト名・説明文・OGサムネ設定 | `src/data/site.ts` / `public/og-banner.png` / `src/layouts/Layout.astro` |
 | メール・note・寄付URL・フォームURL・サイトURL・microCMS domain | `.env`（必須） |
 | ナビゲーション（ヘッダー / フッター / ハンバーガー） | `src/data/navigation.ts` |
-| SNS プロフィール URL・埋め込み投稿 URL | `src/data/sns.ts` |
+| SNS プロフィール URL | `src/data/sns.ts` |
+| トップの X / Instagram 埋め込み投稿 | 福祉マップと同じスプレッドシートの `SNS掲載` タブ（直近は `src/data/featured-posts.json`） |
 | トップ（ヒーロー・活動内容・代表の思い・募集CTA） | `src/data/home.ts` |
 | 団体概要の本文 | `src/data/overview.ts` |
 | 応援するページの文言 | `src/data/support.ts` |

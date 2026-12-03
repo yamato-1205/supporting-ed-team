@@ -16,7 +16,8 @@ type SnsUrls = Partial<Record<SnsId, string>>;
  * - footer         … フッターの家型アイコン
  * - representative … TOP「代表の思い」
  *
- * 活動実績の埋め込み投稿は FEATURED_*_POST_URL を編集する。
+ * トップの埋め込み投稿は、福祉マップと同じスプレッドシートの「SNS掲載」タブ。
+ * 直近のURLは src/data/featured-posts.json に残る。
  */
 export const SNS_URLS: Record<SnsPlacement, SnsUrls> = {
   hamburger: {
@@ -77,12 +78,3 @@ export function getSnsLinks(placement: SnsPlacement): SnsLink[] {
       ...SNS_META[id],
     }));
 }
-
-/**
- * トップ「活動実績」に埋め込むおすすめ投稿。
- * 投稿ページで「リンクをコピー」して差し替える。
- */
-export const FEATURED_X_POST_URL =
-  "https://x.com/sapochimu/status/2065288911526740400?s=20";
-export const FEATURED_INSTAGRAM_POST_URL =
-  "https://www.instagram.com/p/DW0jLfegRoj/?utm_source=ig_web_copy_link&igsh=MzRlODBiNWFlZA==";

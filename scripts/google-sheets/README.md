@@ -71,3 +71,15 @@
 1. Cloudflare Pages → Deploy Hook  
 2. microCMS Webhook（Cloudflare Pages）に URL を登録  
 3. 対象 API は必要なものだけに絞る  
+
+## SNS掲載（トップの埋め込み投稿）
+
+同じスプレッドシートの別タブ。スクリプトは `sns-posts.gs`。
+
+1. Apps Script に `sns-posts` ファイルを追加して貼る
+2. 既存の `onOpen` の末尾に `addSnsMenu_();` を1行足す（置き換えない）
+3. Script Properties に `SNS_GITHUB_TOKEN`（Contents 更新用）
+4. シート再読み込み → メニュー「SNS掲載」→「準備」→「シートを整える」
+5. 黄色セルに投稿URL →「サイトに反映」
+
+ビルドはシート CSV を読む。読めない・空・投稿以外は `src/data/featured-posts.json` の直近を使う。
