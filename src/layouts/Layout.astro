@@ -34,6 +34,8 @@ interface Props {
    * 縦が短いページ（404 など）は sparse にして窮屈さを避ける。
    */
   bubbleDensity?: BubbleBackgroundDensity;
+  /** false のとき背景シャボン玉を出さない。TOP はヒーロー専用だけにする */
+  showBubbleBackground?: boolean;
 }
 
 const {
@@ -42,6 +44,7 @@ const {
   noindex = false,
   breadcrumbs,
   bubbleDensity = "default",
+  showBubbleBackground = true,
 } = Astro.props;
 
 const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
@@ -165,7 +168,7 @@ const jsonLd = {
     <Header />
 
     <main class="grow relative">
-      <BubbleBackground density={bubbleDensity} />
+      {showBubbleBackground && <BubbleBackground density={bubbleDensity} />}
       <slot />
     </main>
 

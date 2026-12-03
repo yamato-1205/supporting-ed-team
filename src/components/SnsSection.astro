@@ -2,10 +2,9 @@
 import SectionBubbles from "./SectionBubbles.astro";
 import XPostEmbed from "./XPostEmbed.astro";
 import InstagramPostEmbed from "./InstagramPostEmbed.astro";
-import {
-  FEATURED_X_POST_URL,
-  FEATURED_INSTAGRAM_POST_URL,
-} from "../data/sns";
+import { loadFeaturedPosts } from "../lib/featuredPosts";
+
+const featured = await loadFeaturedPosts();
 ---
 
 <section
@@ -18,10 +17,10 @@ import {
     <h2 class="heading-2 mb-8">SNS</h2>
     <div class="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
       <div class="sns-embed-frame">
-        <XPostEmbed postUrl={FEATURED_X_POST_URL} />
+        <XPostEmbed postUrl={featured.x} />
       </div>
       <div class="sns-embed-frame">
-        <InstagramPostEmbed postUrl={FEATURED_INSTAGRAM_POST_URL} />
+        <InstagramPostEmbed postUrl={featured.instagram} />
       </div>
     </div>
   </div>
