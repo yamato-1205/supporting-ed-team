@@ -4,6 +4,8 @@ export const PLACES_EVENTS = {
   focusMarker: "places:focus-marker",
   openCard: "places:open-card",
   selectPrefecture: "places:select-prefecture",
+  /** イラストの都道府県タップ → リアル地図を開く */
+  openRealMap: "places:open-real-map",
 } as const;
 
 export type PlacesEventName =

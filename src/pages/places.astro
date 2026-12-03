@@ -2,7 +2,7 @@
 import Layout from "../layouts/Layout.astro";
 import MultilineText from "../components/MultilineText.astro";
 import PageTitle from "../components/PageTitle.astro";
-import PlacesMapSection from "../components/places/PlacesMapSection.astro";
+import PlacesHybridMapSection from "../components/places/PlacesHybridMapSection.astro";
 import PlacesResults from "../components/places/PlacesResults.astro";
 import PlacesFilterScript from "../components/places/PlacesFilterScript.astro";
 import PlacesMapScript from "../components/places/PlacesMapScript.astro";
@@ -102,7 +102,7 @@ const meta = PAGE_META.places;
         </div>
       </div>
 
-      <PlacesMapSection locations={locations} />
+      <PlacesHybridMapSection locations={locations} />
       <PlacesResults locations={locations} />
     </div>
   </div>

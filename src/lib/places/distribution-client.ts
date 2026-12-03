@@ -1,5 +1,7 @@
 /**
- * イラスト日本地図。地方まで寄り、都道府県を押すと下の一覧を絞る。
+ * イラスト日本地図。
+ * 全国の枠が基準。県を押すとその地方（近畿など）まで寄る。
+ * 寄ったあとに押した県で詳しい地図。余白を押すと最初の全国枠に戻る。
  */
 import { JAPAN_MAP_REGIONS } from "../../data/japan-map-anchors";
 import { PLACES_EVENTS } from "./events";
@@ -58,6 +60,81 @@ function svgPointBox(el: SVGGraphicsElement, svg: SVGSVGElement) {
   };
 }
 
+type MapBox = { x: number; y: number; width: number; height: number };
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** 離島までの隙間。これより離れた破片は、中心や拡大範囲に入れない。 */
+const MAINLAND_GAP = 40;
+
+function boxGap(a: MapBox, b: MapBox) {
+  const dx = Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width));
+  const dy = Math.max(0, b.y - (a.y + a.height), a.y - (b.y + b.height));
+  return Math.hypot(dx, dy);
+}
+
+function pieceBoxes(group: SVGGraphicsElement, svg: SVGSVGElement) {
+  const pieces: SVGGeometryElement[] = [];
+  const temps: SVGElement[] = [];
+  for (const node of group.querySelectorAll("path, polygon, polyline")) {
+    if (!(node instanceof SVGGeometryElement)) continue;
+    if (node instanceof SVGPathElement) {
+      const parts = (node.getAttribute("d") ?? "")
+        .trim()
+        .split(/(?=M)/i)
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (parts.length <= 1) {
+        pieces.push(node);
+        continue;
+      }
+      for (const part of parts) {
+        const path = document.createElementNS(SVG_NS, "path");
+        path.setAttribute("d", part);
+        group.append(path);
+        pieces.push(path);
+        temps.push(path);
+      }
+      continue;
+    }
+    pieces.push(node);
+  }
+
+  const boxes = pieces
+    .map((piece) => svgPointBox(piece, svg))
+    .filter((box): box is MapBox => Boolean(box));
+  for (const temp of temps) temp.remove();
+  return boxes;
+}
+
+/** 一番大きい陸地と、そこにくっついている範囲。離島は外す。 */
+function mainlandBox(boxes: MapBox[]) {
+  if (boxes.length === 0) return null;
+  let seed = 0;
+  let seedArea = 0;
+  boxes.forEach((box, index) => {
+    const area = box.width * box.height;
+    if (area > seedArea) {
+      seed = index;
+      seedArea = area;
+    }
+  });
+  const kept = [boxes[seed]];
+  const rest = boxes.filter((_, index) => index !== seed);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (let index = rest.length - 1; index >= 0; index -= 1) {
+      const box = rest[index];
+      if (!kept.some((item) => boxGap(item, box) <= MAINLAND_GAP)) continue;
+      kept.push(box);
+      rest.splice(index, 1);
+      grew = true;
+    }
+  }
+  return unionBoxes(kept);
+}
+
 function unionBoxes(
   boxes: { x: number; y: number; width: number; height: number }[],
 ) {
@@ -68,18 +145,13 @@ function unionBoxes(
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
-function padBox(
-  box: { x: number; y: number; width: number; height: number },
-  pad = 0.14,
-) {
-  const dx = box.width * pad;
-  const dy = box.height * pad;
-  return {
-    x: box.x - dx,
-    y: box.y - dy,
-    width: box.width + dx * 2,
-    height: box.height + dy * 2,
-  };
+/** 地方の本体を正方形に収める。全国枠（1000×1000）と同じ比率のまま寄る。 */
+function frameOf(box: MapBox): ViewBox {
+  const pad = 0.28;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const size = Math.max(box.width * (1 + pad * 2), box.height * (1 + pad * 2), 160);
+  return [cx - size / 2, cy - size / 2, size, size];
 }
 
 export function initDistributionMap() {
@@ -89,8 +161,6 @@ export function initDistributionMap() {
 
   const svg = root.querySelector("svg");
   const labelLayer = root.querySelector<HTMLElement>("[data-labels]");
-  const back = root.querySelector<HTMLButtonElement>("[data-back-national]");
-  const caption = root.querySelector<HTMLElement>("[data-map-caption]");
   if (!(svg instanceof SVGSVGElement) || !labelLayer) return;
 
   const counts = parseCounts(root.dataset.counts);
@@ -124,19 +194,23 @@ export function initDistributionMap() {
     { x: number; y: number; width: number; height: number }
   >();
 
-  function regionShapes(regionId: string) {
-    const region = JAPAN_MAP_REGIONS.find((item) => item.id === regionId);
-    if (!region) return [];
-    return region.prefectures
-      .map((name) => prefEls.get(name))
-      .filter((el): el is SVGGraphicsElement => Boolean(el));
-  }
-
   function readViewBox(): ViewBox {
     const parts = (svg.getAttribute("viewBox") ?? initial.join(" "))
       .split(/\s+/)
       .map(Number);
     return [parts[0], parts[1], parts[2], parts[3]];
+  }
+
+  function cacheBoxes() {
+    for (const [name, el] of prefEls) {
+      const box = mainlandBox(pieceBoxes(el, svg)) ?? svgPointBox(el, svg);
+      if (box) prefBoxes.set(name, box);
+    }
+  }
+
+  function framePoint(x: number, y: number) {
+    const [vx, vy, vw, vh] = readViewBox();
+    return { x: (x - vx) / vw, y: (y - vy) / vh };
   }
 
   function animateViewBox(to: ViewBox) {
@@ -155,22 +229,6 @@ export function initDistributionMap() {
     requestAnimationFrame(step);
   }
 
-  function targetFor(regionId: string): ViewBox | null {
-    const boxes = regionShapes(regionId)
-      .map((el) => prefBoxes.get(el.dataset.pref ?? ""))
-      .filter((box): box is NonNullable<typeof box> => Boolean(box));
-    if (boxes.length === 0) return null;
-    const box = padBox(unionBoxes(boxes));
-    return [box.x, box.y, box.width, box.height];
-  }
-
-  function cacheBoxes() {
-    for (const [name, el] of prefEls) {
-      const box = svgPointBox(el, svg);
-      if (box) prefBoxes.set(name, box);
-    }
-  }
-
   function markActive() {
     for (const [pref, el] of prefEls) {
       el.classList.toggle("is-on", mode === "region" && pref === selectedPref);
@@ -185,16 +243,6 @@ export function initDistributionMap() {
       }),
     );
     markActive();
-  }
-
-  function scrollToList() {
-    const list = document.getElementById("place-results");
-    if (!list) return;
-    const rect = list.getBoundingClientRect();
-    window.scrollTo({
-      top: Math.max(0, rect.top + window.scrollY - 96),
-      behavior: "smooth",
-    });
   }
 
   function setHot(name: string | null) {
@@ -221,19 +269,20 @@ export function initDistributionMap() {
           0,
         );
         if (count === 0) continue;
-        const boxes = regionShapes(region.id)
-          .map((el) => el.getBoundingClientRect())
-          .filter((box) => box.width > 0);
+        const boxes = region.prefectures
+          .map((pref) => prefBoxes.get(pref))
+          .filter((box): box is NonNullable<typeof box> => Boolean(box));
         if (boxes.length === 0) continue;
-        const left = Math.min(...boxes.map((b) => b.left));
-        const top = Math.min(...boxes.map((b) => b.top));
-        const right = Math.max(...boxes.map((b) => b.right));
-        const bottom = Math.max(...boxes.map((b) => b.bottom));
+        const union = unionBoxes(boxes);
+        const point = framePoint(
+          union.x + union.width / 2,
+          union.y + union.height / 2,
+        );
         items.push({
           name: region.name,
           count,
-          x: ((left + right) / 2 - frame.left) / frame.width,
-          y: ((top + bottom) / 2 - frame.top) / frame.height,
+          x: point.x,
+          y: point.y,
         });
       }
     } else {
@@ -242,15 +291,14 @@ export function initDistributionMap() {
       for (const pref of region.prefectures) {
         const count = counts.get(pref) ?? 0;
         if (count === 0) continue;
-        const el = prefEls.get(pref);
-        if (!el) continue;
-        const box = el.getBoundingClientRect();
-        if (box.width === 0) continue;
+        const box = prefBoxes.get(pref);
+        if (!box) continue;
+        const point = framePoint(box.x + box.width / 2, box.y + box.height / 2);
         items.push({
           name: pref.replace(/[都道府県]$/, ""),
           count,
-          x: (box.left + box.width / 2 - frame.left) / frame.width,
-          y: (box.top + box.height / 2 - frame.top) / frame.height,
+          x: point.x,
+          y: point.y,
         });
       }
     }
@@ -274,27 +322,27 @@ export function initDistributionMap() {
   function showNational() {
     mode = "national";
     currentRegionId = null;
+    selectedPref = null;
+    root.dataset.view = "national";
     setHot(null);
-    if (back) back.hidden = true;
-    if (caption) caption.textContent = "地方をタップ";
-    setPrefecture(null);
+    markActive();
     animateViewBox(initial);
   }
 
   function zoomRegion(regionId: string) {
-    const next = targetFor(regionId);
     const region = JAPAN_MAP_REGIONS.find((item) => item.id === regionId);
-    if (!next || !region) return;
+    if (!region) return;
+    const boxes = region.prefectures
+      .map((pref) => prefBoxes.get(pref))
+      .filter((box): box is NonNullable<typeof box> => Boolean(box));
+    if (boxes.length === 0) return;
     mode = "region";
     currentRegionId = regionId;
+    selectedPref = null;
+    root.dataset.view = "region";
     setHot(null);
-    if (back) {
-      back.hidden = false;
-      back.textContent = "全国へ";
-    }
-    if (caption) caption.textContent = region.name;
     markActive();
-    animateViewBox(next);
+    animateViewBox(frameOf(unionBoxes(boxes)));
   }
 
   function onPrefClick(name: string) {
@@ -302,14 +350,38 @@ export function initDistributionMap() {
     if (prefBoxes.size === 0) cacheBoxes();
     const region = regionByPref.get(name);
     if (!region) return;
-    if (mode === "national" || currentRegionId !== region.id) {
-      setPrefecture(null);
+    if (!document.getElementById("places-map-stage")) {
+      if ((counts.get(name) ?? 0) === 0) return;
+      setPrefecture(name);
+      scrollToList();
+      return;
+    }
+    const inThisRegion = mode === "region" && currentRegionId === region.id;
+    if (!inThisRegion) {
+      const regionCount = region.prefectures.reduce(
+        (sum, pref) => sum + (counts.get(pref) ?? 0),
+        0,
+      );
+      if (regionCount === 0) return;
       zoomRegion(region.id);
       return;
     }
     if ((counts.get(name) ?? 0) === 0) return;
-    setPrefecture(name);
-    scrollToList();
+    document.dispatchEvent(
+      new CustomEvent(PLACES_EVENTS.openRealMap, {
+        detail: { prefecture: name },
+      }),
+    );
+  }
+
+  function scrollToList() {
+    const list = document.getElementById("place-results");
+    if (!list) return;
+    const rect = list.getBoundingClientRect();
+    window.scrollTo({
+      top: Math.max(0, rect.top + window.scrollY - 96),
+      behavior: "smooth",
+    });
   }
 
   svg.addEventListener("click", (event) => {
@@ -334,11 +406,6 @@ export function initDistributionMap() {
     setHot(null);
   });
 
-  back?.addEventListener("click", () => {
-    if (animating) return;
-    showNational();
-  });
-
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element) || !target.closest(".place-clear-btn")) return;
@@ -346,8 +413,7 @@ export function initDistributionMap() {
     markActive();
   });
 
-  if (back) back.hidden = true;
-  if (caption) caption.textContent = "地方をタップ";
+  root.dataset.view = "national";
   requestAnimationFrame(() => {
     cacheBoxes();
     placeLabels();

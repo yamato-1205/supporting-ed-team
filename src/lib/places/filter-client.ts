@@ -64,13 +64,19 @@ export function initPlacesFilter(labels: PlacesFilterLabels) {
     }
   }
 
+  function controlData(el: Element) {
+    if (el instanceof HTMLElement || el instanceof SVGElement) return el.dataset;
+    return null;
+  }
+
   function syncChipPressed() {
     for (const chip of document.querySelectorAll(
       ".place-filter-chip, .place-online-btn",
     )) {
-      if (!(chip instanceof HTMLElement)) continue;
-      const type = chip.dataset.filterType;
-      const value = chip.dataset.filterValue;
+      const data = controlData(chip);
+      if (!data) continue;
+      const type = data.filterType;
+      const value = data.filterValue;
       const pressed =
         (type === "prefecture" && value === activePrefecture) ||
         (type === "tag" && Boolean(value) && activeTags.has(value!));
@@ -182,8 +188,7 @@ export function initPlacesFilter(labels: PlacesFilterLabels) {
 
   for (const btn of document.querySelectorAll(".place-online-btn")) {
     btn.addEventListener("click", () => {
-      if (!(btn instanceof HTMLElement)) return;
-      const value = btn.dataset.filterValue;
+      const value = controlData(btn)?.filterValue;
       if (!value) return;
       toggleTag(value);
     });

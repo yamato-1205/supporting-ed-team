@@ -1,0 +1,140 @@
+---
+import HeadingUnderline from "../HeadingUnderline.astro";
+import JapanDistributionMap from "./JapanDistributionMap.astro";
+import { PLACES_PAGE, toMapPoints } from "../../data/places";
+import type { Location } from "../../lib/microcms";
+
+interface Props {
+  locations: Location[];
+}
+
+const { locations } = Astro.props;
+const mapPoints = toMapPoints(locations);
+---
+
+<section
+  id="map-search"
+  class="rounded-2xl bg-white px-6 py-8 md:rounded-3xl md:px-10 md:py-10"
+>
+  <HeadingUnderline class="mb-4 md:mb-6">{PLACES_PAGE.mapTitle}</HeadingUnderline>
+
+  <div id="places-map-stage" class="places-map-stage relative mx-auto max-w-lg">
+    <JapanDistributionMap locations={locations} />
+
+    <div
+      id="places-leaflet-map"
+      class="places-leaflet-map"
+      data-points={JSON.stringify(mapPoints)}
+      role="region"
+      aria-label="都道府県の詳しい地図"
+    >
+    </div>
+
+    <button type="button" class="places-map-back" data-back-real hidden>
+      元のマップに戻る
+    </button>
+
+    {
+      mapPoints.length === 0 && (
+        <p class="sr-only">地図に表示できる位置情報がまだありません</p>
+      )
+    }
+  </div>
+</section>
+
+<script>
+  import { initPlacesStage } from "../../lib/places/stage-client";
+
+  initPlacesStage();
+</script>
+
+<style is:global>
+  .places-leaflet-map {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow: hidden;
+    border-radius: 1.75rem;
+    background: #fffbec;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .places-map-stage.is-real .places-leaflet-map {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .places-leaflet-map .leaflet-container {
+    height: 100%;
+    width: 100%;
+    font: inherit;
+    background: #fffbec;
+  }
+
+  .places-leaflet-map .leaflet-control-attribution {
+    font-size: 0.65rem;
+    background: rgb(255 255 255 / 0.85);
+  }
+
+  .places-map-pin {
+    background: transparent;
+    border: none;
+  }
+
+  .places-map-pin__dot {
+    display: block;
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 999px;
+    background: var(--color-primary);
+    border: 2px solid white;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  }
+
+  .places-map-pin.is-active .places-map-pin__dot {
+    width: 1.35rem;
+    height: 1.35rem;
+    background: #4f7350;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 35%, transparent);
+  }
+
+  .places-map-popup .leaflet-popup-content-wrapper {
+    border-radius: 0.85rem;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+  }
+
+  .places-map-popup .leaflet-popup-content {
+    margin: 0.65rem 0.85rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .places-map-popup__btn {
+    display: inline-block;
+    margin-top: 0.35rem;
+    color: var(--color-primary);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+  }
+
+  .places-map-back {
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    z-index: 40;
+    border-radius: 999px;
+    background: rgb(255 251 236 / 0.94);
+    padding: 0.35rem 0.75rem;
+    color: var(--color-primary);
+    font-size: 0.8rem;
+    font-weight: 700;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+  }
+</style>

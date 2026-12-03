@@ -22,9 +22,11 @@
 
 ## 地図
 
-- Leaflet + OpenFreeMap Positron（キー不要・無料）
-- ロジック: `src/lib/places/map-client.ts` / `filter-client.ts`
-- 日本付近にパン制限
+- オリジナル分布図（都道府県単位）
+  - 陸地: `src/assets/places/japan/land.jpg`（差し替え可）
+  - ピン: `src/assets/places/japan/pin.svg`
+  - 位置: `src/data/japan-map-anchors.ts`
+- 詳細ズーム用の Leaflet + OpenFreeMap は `src/lib/places/map-client.ts` に残してある（ページでは未使用）
 
 ## 別件メモ（未着手）
 

@@ -8,6 +8,7 @@ import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "leaflet/dist/leaflet.css";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { PREFECTURE_FOCUS } from "../../data/prefecture-focus";
 import { PLACES_EVENTS } from "./events";
 import type { PlacesFocusMarkerDetail, PlacesMapPoint } from "./types";
 
@@ -154,7 +155,7 @@ export function initPlacesMap() {
     });
   }
 
-  function fitToVisible(animate = true) {
+  function syncMarkers() {
     const visible = visibleEntries();
     for (const entry of entries) {
       const show = visible.includes(entry);
@@ -164,6 +165,18 @@ export function initPlacesMap() {
         map.removeLayer(entry.marker);
       }
     }
+    return visible;
+  }
+
+  function showAllMarkers() {
+    for (const entry of entries) {
+      if (!map.hasLayer(entry.marker)) entry.marker.addTo(map);
+    }
+  }
+
+  function fitToVisible(animate = true) {
+    map.invalidateSize();
+    const visible = syncMarkers();
 
     if (visible.length === 0) {
       map.setView(JAPAN_CENTER, JAPAN_ZOOM, { animate });
@@ -179,13 +192,27 @@ export function initPlacesMap() {
     const bounds = L.latLngBounds(
       visible.map((e) => [e.point.lat, e.point.lng] as L.LatLngTuple),
     );
-    map.fitBounds(bounds.pad(0.18), { animate, maxZoom: 11 });
+    map.fitBounds(bounds.pad(0.35), { animate, maxZoom: 11 });
+  }
+
+  function openAtPrefecture(name: string) {
+    showAllMarkers();
+    map.invalidateSize();
+    const focus = PREFECTURE_FOCUS[name];
+    if (!focus) return;
+    map.setView([focus.lat, focus.lng], focus.zoom, { animate: false });
   }
 
   requestAnimationFrame(() => {
     map.invalidateSize();
-    fitToVisible(false);
   });
+
+  document.addEventListener(PLACES_EVENTS.openRealMap, ((event: Event) => {
+    const name = (event as CustomEvent<{ prefecture?: string }>).detail
+      ?.prefecture;
+    if (!name) return;
+    openAtPrefecture(name);
+  }) as EventListener);
 
   document.addEventListener(PLACES_EVENTS.filterChanged, () => {
     setActivePin(null);

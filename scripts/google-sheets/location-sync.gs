@@ -1,22 +1,25 @@
 /**
- * さぽちむ 居場所マップ：Sheets ⟷ microCMS `location` 同期
+ * さぽちむ 「福祉」マップ：Sheets ⟷ microCMS `location` 同期
  *
  * ===== セットアップ =====
  * 1. スプレッドシート → 拡張機能 → Apps Script
- * 2. このファイルを Code.gs として貼り付けて保存
- * 3. シートを再読み込み → メニュー「居場所マップ」
+ * 2. ファイル名は location-sync。メニューの onOpen は menu.gs
+ * 3. シートを再読み込み → メニュー「福祉」マップ
  * 4. 「設定を開く」でドメイン + APIキー（反映には POST / PATCH）
  * 5. 「シートを整える」→「microCMSから取り込む」
  *
- * ===== 複数選択（都道府県 / 分野 / カテゴリ）=====
- * チップUIは使わない。行を選択して
- *   居場所マップ → この行のタグを編集
- * チェックを付けて「シートに反映」。
+ * ===== メンバー向け入口 =====
+ * 「福祉」マップ → 新規「福祉」を追加（案内つき）
+ * 「福祉」マップ → この行を案内つきで編集
+ * 都道府県・分野・カテゴリだけのとき → この行のタグを編集
+ *
+ * 紫セルを選ぶとトーストで案内（サイドバー自動表示は GAS 制限で不可）。
+ * 旧タブ名「居場所」は開いたとき / シート整備時に「福祉」へリネームする。
  *
  * ===== 権限 =====
  * A〜D列（ID / 確認済 / ステータス / 反映日時）と「選択肢」は保護。
  * E「変更あり」は編集者がチェック。反映は管理者メニュー。
- * H〜J（都道府県・分野・カテゴリ）は紫＝メニュー「この行のタグを編集」専用。
+ * H〜J（都道府県・分野・カテゴリ）は紫＝案内 / タグ編集専用。
  *
  * 列: A microCMS_ID | B 確認済 | C 反映ステータス | D 最終反映日時 | E 変更あり
  *     F 団体名 | G 住所 | H 都道府県 | I 分野 | J カテゴリ
@@ -30,7 +33,10 @@
 // 定数
 // ---------------------------------------------------------------------------
 
-var SHEET_NAME = '居場所';
+var SHEET_NAME = '「福祉」';
+/** 旧タブ名（自動リネーム対象） */
+var SHEET_NAME_LEGACY = '居場所';
+var MENU_NAME = '「福祉」マップ';
 var RULES_SHEET_NAME = '記入ルール';
 var OPTIONS_SHEET_NAME = '選択肢';
 var BEGINNER_SHEET_NAME = 'はじめての方へ';
@@ -128,16 +134,20 @@ var DEFAULT_GENRES = ['阪大', '関西', 'コミュニティ', 'オンライン
 // メニュー / トリガー
 // ---------------------------------------------------------------------------
 
-function onOpen() {
+function addPlacesMenu_() {
   SpreadsheetApp.getUi()
-    .createMenu('居場所マップ')
-    .addItem('この行のタグを編集', 'openTagEditor')
+    .createMenu(MENU_NAME)
+    .addItem('新規「福祉」を追加（案内つき）', 'openNewPlaceWizard')
+    .addItem('この行を案内つきで編集', 'openEditPlaceWizard')
+    .addItem('この行のタグだけ編集', 'openTagEditor')
     .addSeparator()
     .addSubMenu(
       SpreadsheetApp.getUi()
         .createMenu('管理者メニュー')
         .addItem('シートを整える（保護も含む）', 'setupSheets')
         .addItem('見た目だけ整える', 'restyleSheets')
+        .addItem('管理列を折りたたむ', 'collapseAdminColumns')
+        .addItem('管理列をひらく', 'expandAdminColumns')
         .addItem('microCMSから取り込む', 'pullFromMicroCms')
         .addItem('確認済をmicroCMSへ反映（新規・更新）', 'pushConfirmedToMicroCms')
         .addItem('選択肢をCMSから更新', 'refreshOptionsFromMicroCms')
@@ -145,6 +155,24 @@ function onOpen() {
         .addItem('設定を開く', 'openSettings')
     )
     .addToUi();
+}
+
+/**
+ * 紫セル選択時に案内（showSidebar は simple trigger から呼べない）。
+ */
+function onSelectionChange(e) {
+  if (!e || !e.range) return;
+  var range = e.range;
+  if (range.getNumRows() !== 1 || range.getNumColumns() !== 1) return;
+  var sheet = range.getSheet();
+  if (!isDataSheetName_(sheet.getName())) return;
+  if (range.getRow() < 2) return;
+  if (TAG_COLS.indexOf(range.getColumn()) === -1) return;
+  SpreadsheetApp.getActive().toast(
+    'メニュー「' + MENU_NAME + ' → この行を案内つきで編集」か「タグだけ編集」から選んでください',
+    'タグ列',
+    6
+  );
 }
 
 /**
@@ -157,7 +185,7 @@ function onEdit(e) {
   if (range.getNumRows() !== 1 || range.getNumColumns() !== 1) return;
 
   var sheet = range.getSheet();
-  if (sheet.getName() !== SHEET_NAME) return;
+  if (!isDataSheetName_(sheet.getName())) return;
   if (range.getRow() < 2) return;
 
   var col = range.getColumn();
@@ -167,7 +195,7 @@ function onEdit(e) {
     var oldVal = e.oldValue === undefined ? '' : e.oldValue;
     range.setValue(oldVal);
     SpreadsheetApp.getActive().toast(
-      '「居場所マップ → この行のタグを編集」から選んでください',
+      '「案内つきで編集」または「タグだけ編集」から選んでください',
       'タグ列はメニューから',
       8
     );
@@ -367,13 +395,417 @@ function buildTagEditorHtml_(state) {
 }
 
 // ---------------------------------------------------------------------------
+// 案内つきウィザード（新規追加 / 行編集）
+// ---------------------------------------------------------------------------
+
+function openNewPlaceWizard() {
+  openPlaceWizard_({ mode: 'new' });
+}
+
+function openEditPlaceWizard() {
+  var sheet = getPlacesSheet_();
+  var row = sheet.getActiveRange().getRow();
+  if (row < 2) {
+    SpreadsheetApp.getUi().alert('データ行（2行目以降）を選択してから実行してください。');
+    return;
+  }
+  openPlaceWizard_({ mode: 'edit', row: row });
+}
+
+function openPlaceWizard_(opts) {
+  var sheet = getPlacesSheet_();
+  var mode = opts.mode === 'edit' ? 'edit' : 'new';
+  var row = mode === 'edit' ? Number(opts.row) : findAppendRow_(sheet);
+  var draft = mode === 'edit' ? readPlaceDraft_(sheet, row) : emptyPlaceDraft_();
+  var state = {
+    mode: mode,
+    row: row,
+    draft: draft,
+    options: readOptions_(),
+    regions: REGION_GROUPS,
+  };
+
+  var title = mode === 'edit' ? '「福祉」を編集（案内つき）' : '新規「福祉」を追加（案内つき）';
+  var html = HtmlService.createHtmlOutput(buildPlaceWizardHtml_(state))
+    .setWidth(520)
+    .setHeight(640);
+  SpreadsheetApp.getUi().showModalDialog(html, title);
+}
+
+function emptyPlaceDraft_() {
+  return {
+    name: '',
+    address: '',
+    prefectures: [],
+    field: [],
+    genre: [],
+    lat: '',
+    lng: '',
+    explanation: '',
+    explanationLong: '',
+    note: '',
+    hp: '',
+    twitter: '',
+    instagram: '',
+    facebook: '',
+    memo: '',
+  };
+}
+
+function readPlaceDraft_(sheet, row) {
+  return {
+    name: String(sheet.getRange(row, COL.name).getValue() || ''),
+    address: String(sheet.getRange(row, COL.address).getValue() || ''),
+    prefectures: splitList_(sheet.getRange(row, COL.prefectures).getValue()),
+    field: splitList_(sheet.getRange(row, COL.field).getValue()),
+    genre: splitList_(sheet.getRange(row, COL.genre).getValue()),
+    lat: String(sheet.getRange(row, COL.lat).getValue() || ''),
+    lng: String(sheet.getRange(row, COL.lng).getValue() || ''),
+    explanation: String(sheet.getRange(row, COL.explanation).getValue() || ''),
+    explanationLong: String(sheet.getRange(row, COL.explanationLong).getValue() || ''),
+    note: String(sheet.getRange(row, COL.note).getValue() || ''),
+    hp: String(sheet.getRange(row, COL.hp).getValue() || ''),
+    twitter: String(sheet.getRange(row, COL.twitter).getValue() || ''),
+    instagram: String(sheet.getRange(row, COL.instagram).getValue() || ''),
+    facebook: String(sheet.getRange(row, COL.facebook).getValue() || ''),
+    memo: String(sheet.getRange(row, COL.memo).getValue() || ''),
+  };
+}
+
+/** 末尾の空行を再利用。なければ次の行。 */
+function findAppendRow_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return 2;
+  var names = sheet.getRange(2, COL.name, last - 1, 1).getValues();
+  for (var i = names.length - 1; i >= 0; i--) {
+    if (String(names[i][0] || '').trim()) {
+      return i + 3; // データ開始が2行目、iは0始まり → 次行 = i+3
+    }
+  }
+  return 2;
+}
+
+/** ウィザードから呼ばれる。新規なら行を確保して書き込み。 */
+function savePlaceWizard(payload) {
+  var sheet = getPlacesSheet_();
+  var mode = payload.mode === 'edit' ? 'edit' : 'new';
+  var draft = payload.draft || {};
+  var name = String(draft.name || '').trim();
+  if (!name) throw new Error('団体名は必須です');
+
+  var row = mode === 'edit' ? Number(payload.row) : findAppendRow_(sheet);
+  if (!row || row < 2) throw new Error('行番号が不正です');
+
+  // 新規で既存行を踏まないよう、編集対象行に名前がある場合は末尾へ
+  if (mode === 'new') {
+    var existingName = String(sheet.getRange(row, COL.name).getValue() || '').trim();
+    if (existingName) row = Math.max(sheet.getLastRow() + 1, row);
+  }
+
+  ensureRowCheckboxes_(sheet, row);
+
+  sheet.getRange(row, COL.name).setValue(name);
+  sheet.getRange(row, COL.address).setValue(String(draft.address || '').trim());
+  sheet.getRange(row, COL.prefectures).setValue(joinList_(draft.prefectures || []));
+  sheet.getRange(row, COL.field).setValue(joinList_(draft.field || []));
+  sheet.getRange(row, COL.genre).setValue(joinList_(draft.genre || []));
+
+  var latLng = normalizeLatLng_(draft.lat, draft.lng);
+  sheet.getRange(row, COL.lat).setValue(latLng.lat === '' ? '' : latLng.lat);
+  sheet.getRange(row, COL.lng).setValue(latLng.lng === '' ? '' : latLng.lng);
+
+  sheet.getRange(row, COL.explanation).setValue(String(draft.explanation || '').trim());
+  sheet.getRange(row, COL.explanationLong).setValue(String(draft.explanationLong || '').trim());
+  sheet.getRange(row, COL.note).setValue(String(draft.note || '').trim());
+  sheet.getRange(row, COL.hp).setValue(String(draft.hp || '').trim());
+  sheet.getRange(row, COL.twitter).setValue(String(draft.twitter || '').trim());
+  sheet.getRange(row, COL.instagram).setValue(String(draft.instagram || '').trim());
+  sheet.getRange(row, COL.facebook).setValue(String(draft.facebook || '').trim());
+  sheet.getRange(row, COL.memo).setValue(String(draft.memo || '').trim());
+
+  try {
+    sheet.getRange(row, COL.changed).setValue(true);
+  } catch (err) {}
+  try {
+    sheet.getRange(row, COL.status).setValue('未反映');
+  } catch (err2) {}
+
+  sheet.setActiveRange(sheet.getRange(row, COL.name));
+
+  return {
+    ok: true,
+    row: row,
+    message:
+      row +
+      '行目「' +
+      name +
+      '」を保存しました。「変更あり」オンなので、管理者に一声かけてください。',
+  };
+}
+
+function ensureRowCheckboxes_(sheet, row) {
+  try {
+    sheet.getRange(row, COL.confirmed).insertCheckboxes();
+  } catch (e) {}
+  try {
+    sheet.getRange(row, COL.changed).insertCheckboxes();
+  } catch (e2) {}
+}
+
+/** "35.1, 135.2" を片方に貼っても lat/lng に分ける */
+function normalizeLatLng_(latRaw, lngRaw) {
+  var lat = String(latRaw == null ? '' : latRaw).trim();
+  var lng = String(lngRaw == null ? '' : lngRaw).trim();
+  if (lat && !lng && /[,\s]/.test(lat)) {
+    var parts = lat.split(/[,\s]+/).filter(Boolean);
+    if (parts.length >= 2) {
+      lat = parts[0];
+      lng = parts[1];
+    }
+  }
+  if (lng && !lat && /[,\s]/.test(lng)) {
+    var parts2 = lng.split(/[,\s]+/).filter(Boolean);
+    if (parts2.length >= 2) {
+      lat = parts2[0];
+      lng = parts2[1];
+    }
+  }
+  var latN = toNumberOrNull_(lat);
+  var lngN = toNumberOrNull_(lng);
+  return {
+    lat: latN == null ? (lat || '') : latN,
+    lng: lngN == null ? (lng || '') : lngN,
+  };
+}
+
+function buildPlaceWizardHtml_(state) {
+  var json = JSON.stringify(state).replace(/</g, '\\u003c');
+  return [
+    '<!DOCTYPE html><html><head><base target="_top">',
+    '<style>',
+    'body{font:13px/1.45 system-ui,sans-serif;margin:0;color:#222;background:#f7faf7}',
+    '.wrap{padding:14px 16px 18px}',
+    '.steps{display:flex;gap:4px;margin-bottom:12px;flex-wrap:wrap}',
+    '.step-dot{flex:1;min-width:48px;height:6px;border-radius:99px;background:#c8e6c9}',
+    '.step-dot.on{background:#2e7d32}',
+    '.step-dot.done{background:#81c784}',
+    'h1{font-size:15px;margin:0 0 4px}',
+    '.hint{font-size:12px;color:#555;margin:0 0 12px}',
+    'label.field{display:block;margin:0 0 10px;font-size:12px;font-weight:600;color:#333;text-align:left}',
+    'label.field .lab{display:block;text-align:left}',
+    'input[type=text],textarea{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px 10px;border:1px solid #bdbdbd;border-radius:8px;font:13px/1.4 system-ui,sans-serif;font-weight:400;text-align:left;direction:ltr}',
+    'textarea{min-height:72px;resize:vertical}',
+    '.grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-weight:400}',
+    '.check label{display:flex;gap:6px;align-items:flex-start;margin:2px 0;cursor:pointer;font-weight:400;font-size:12px}',
+    'h3{font-size:11px;margin:8px 0 4px;color:#555;font-weight:600}',
+    '.panel{background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:12px;max-height:360px;overflow:auto}',
+    '.tip{background:#e8f5e9;border-radius:8px;padding:8px 10px;font-size:12px;color:#1b5e20;margin-bottom:10px}',
+    '.tip a{color:#1b5e20;font-weight:700}',
+    '.summary{font-size:12px;line-height:1.6}',
+    '.summary b{display:inline-block;min-width:5.5em;color:#555;font-weight:600}',
+    '.actions{display:flex;gap:8px;margin-top:14px}',
+    '.actions button{flex:1;padding:11px 8px;border:0;border-radius:8px;font-weight:700;cursor:pointer}',
+    '.btn-next{background:#2e7d32;color:#fff}',
+    '.btn-back{background:#eee;color:#333}',
+    '.btn-save{background:#1565c0;color:#fff}',
+    'button:disabled{opacity:.55;cursor:default}',
+    '.msg{margin-top:8px;font-size:12px;color:#1565c0;min-height:1.2em}',
+    '.err{color:#c62828}',
+    '.req{color:#c62828}',
+    '</style></head><body><div class="wrap">',
+    '<div class="steps" id="dots"></div>',
+    '<h1 id="title"></h1>',
+    '<p class="hint" id="hint"></p>',
+    '<div id="body"></div>',
+    '<div class="actions" id="actions"></div>',
+    '<div class="msg" id="msg"></div>',
+    '</div><script>',
+    'var STATE=' + json + ';',
+    'var STEP=0;',
+    'var STEPS=[',
+    '  {id:"basic",title:"① 名前と住所",hint:"まず団体名を入れてください。住所はあとからでも大丈夫です。"},',
+    '  {id:"tags",title:"② 都道府県・分野・カテゴリ",hint:"当てはまるものにチェック。わからなければスキップ可。"},',
+    '  {id:"map",title:"③ 地図の位置（緯度・経度）",hint:"ピンを置く数字です。わからなければ空欄のまま次へ。"},',
+    '  {id:"text",title:"④ 解説",hint:"サイトに載る説明です。空欄でもOK。"},',
+    '  {id:"links",title:"⑤ リンク・メモ",hint:"任意です。あるものだけ入れてください。"},',
+    '  {id:"confirm",title:"⑥ 確認して保存",hint:"内容を確認して「シートに保存」を押すと完了です。"}',
+    '];',
+    'function esc(s){return String(s==null?"":s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];});}',
+    'function escAttr(s){return esc(s).replace(/"/g,"&quot;");}',
+    'function checkedSet(list){var s={};(list||[]).forEach(function(v){s[v]=true});return s;}',
+    'function collectChecks(group){',
+    '  return Array.prototype.map.call(document.querySelectorAll("input[data-g=\\""+group+"\\"]:checked"),function(el){return el.value;});',
+    '}',
+    'function checkItem(group,value,on){',
+    '  return "<label><input type=\\"checkbox\\" data-g=\\""+group+"\\" value=\\""+escAttr(value)+"\\""+(on?" checked":"")+"><span>"+esc(value)+"</span></label>";',
+    '}',
+    'function inputField(id,label,value,placeholder,required){',
+    '  var ph=placeholder?(" placeholder=\\""+escAttr(placeholder)+"\\""):"";',
+    '  var lab=esc(label)+(required?" <span class=\\"req\\">*</span>":"");',
+    '  return "<label class=\\"field\\"><span class=\\"lab\\">"+lab+"</span><input id=\\""+id+"\\" type=\\"text\\" value=\\""+escAttr(value)+"\\""+ph+"></label>";',
+    '}',
+    'function areaField(id,label,value,placeholder){',
+    '  var ph=placeholder?(" placeholder=\\""+escAttr(placeholder)+"\\""):"";',
+    '  return "<label class=\\"field\\"><span class=\\"lab\\">"+esc(label)+"</span><textarea id=\\""+id+"\\""+ph+">"+esc(value)+"</textarea></label>";',
+    '}',
+    'function readBasic(){',
+    '  var d=STATE.draft;',
+    '  d.name=(document.getElementById("f_name")||{}).value||"";',
+    '  d.address=(document.getElementById("f_address")||{}).value||"";',
+    '}',
+    'function readTags(){',
+    '  STATE.draft.prefectures=collectChecks("pref");',
+    '  STATE.draft.field=collectChecks("field");',
+    '  STATE.draft.genre=collectChecks("genre");',
+    '}',
+    'function readMap(){',
+    '  var d=STATE.draft;',
+    '  d.lat=(document.getElementById("f_lat")||{}).value||"";',
+    '  d.lng=(document.getElementById("f_lng")||{}).value||"";',
+    '  if(d.lat && !d.lng && /[,\\s]/.test(d.lat)){',
+    '    var p=d.lat.split(/[,\\s]+/).filter(Boolean);',
+    '    if(p.length>=2){d.lat=p[0];d.lng=p[1];}',
+    '  }',
+    '}',
+    'function readText(){',
+    '  var d=STATE.draft;',
+    '  d.explanation=(document.getElementById("f_exp")||{}).value||"";',
+    '  d.explanationLong=(document.getElementById("f_expl")||{}).value||"";',
+    '}',
+    'function readLinks(){',
+    '  var d=STATE.draft;',
+    '  d.note=(document.getElementById("f_note")||{}).value||"";',
+    '  d.hp=(document.getElementById("f_hp")||{}).value||"";',
+    '  d.twitter=(document.getElementById("f_tw")||{}).value||"";',
+    '  d.instagram=(document.getElementById("f_ig")||{}).value||"";',
+    '  d.facebook=(document.getElementById("f_fb")||{}).value||"";',
+    '  d.memo=(document.getElementById("f_memo")||{}).value||"";',
+    '}',
+    'function harvest(){',
+    '  var id=STEPS[STEP].id;',
+    '  if(id==="basic") readBasic();',
+    '  if(id==="tags") readTags();',
+    '  if(id==="map") readMap();',
+    '  if(id==="text") readText();',
+    '  if(id==="links") readLinks();',
+    '}',
+    'function validate(){',
+    '  if(STEPS[STEP].id!=="basic") return true;',
+    '  readBasic();',
+    '  if(!String(STATE.draft.name||"").trim()){',
+    '    setMsg("団体名を入れてから次へ進んでください", true);',
+    '    return false;',
+    '  }',
+    '  return true;',
+    '}',
+    'function setMsg(t, err){ var el=document.getElementById("msg"); el.className=err?"msg err":"msg"; el.textContent=t||""; }',
+    'function renderDots(){',
+    '  document.getElementById("dots").innerHTML=STEPS.map(function(_,i){',
+    '    var cls="step-dot"+(i===STEP?" on":(i<STEP?" done":""));',
+    '    return "<div class=\\""+cls+"\\"></div>";',
+    '  }).join("");',
+    '}',
+    'function render(){',
+    '  var s=STEPS[STEP]; var d=STATE.draft;',
+    '  document.getElementById("title").textContent=s.title;',
+    '  document.getElementById("hint").textContent=s.hint;',
+    '  setMsg("");',
+    '  renderDots();',
+    '  var html="";',
+    '  if(s.id==="basic"){',
+    '    html+=inputField("f_name","団体名",d.name,"例）さぽちむカフェ",true);',
+    '    html+=inputField("f_address","住所",d.address,"例）大阪府吹田市…");',
+    '  }',
+    '  if(s.id==="tags"){',
+    '    html+="<div class=\\"panel check\\">";',
+    '    html+="<h3>都道府県</h3>";',
+    '    var pref=checkedSet(d.prefectures);',
+    '    (STATE.regions||[]).forEach(function(g){',
+    '      html+="<h3>"+esc(g.name)+"</h3><div class=\\"grid\\">";',
+    '      (g.prefs||[]).forEach(function(p){ html+=checkItem("pref",p,!!pref[p]); });',
+    '      html+="</div>";',
+    '    });',
+    '    var field=checkedSet(d.field); var genre=checkedSet(d.genre);',
+    '    html+="<h3>分野</h3><div class=\\"grid\\">";',
+    '    (STATE.options.fields||[]).forEach(function(v){ html+=checkItem("field",v,!!field[v]); });',
+    '    html+="</div><h3>カテゴリ</h3><div class=\\"grid\\">";',
+    '    (STATE.options.genres||[]).forEach(function(v){ html+=checkItem("genre",v,!!genre[v]); });',
+    '    html+="</div></div>";',
+    '  }',
+    '  if(s.id==="map"){',
+    '    html+="<div class=\\"tip\\">1. <a href=\\"https://maps.google.com/\\" target=\\"_blank\\" rel=\\"noopener\\">Google マップ</a>で場所を探す<br>";',
+    '    html+="2. ピンを<strong>右クリック</strong><br>";',
+    '    html+="3. いちばん上の <code>35.xxxx, 135.xxxx</code> をコピー<br>";',
+    '    html+="4. 緯度欄にそのまま貼ってもOK（自動で分けます）</div>";',
+    '    html+=inputField("f_lat","緯度（または 緯度, 経度）",d.lat,"35.123456 または 35.12, 135.45");',
+    '    html+=inputField("f_lng","経度",d.lng,"135.123456");',
+    '  }',
+    '  if(s.id==="text"){',
+    '    html+=inputField("f_exp","一言解説",d.explanation,"一覧に出る短い説明");',
+    '    html+=areaField("f_expl","詳細解説",d.explanationLong,"くわしい説明");',
+    '  }',
+    '  if(s.id==="links"){',
+    '    html+=inputField("f_note","note URL",d.note,"");',
+    '    html+=inputField("f_hp","公式サイト",d.hp,"");',
+    '    html+=inputField("f_tw","X",d.twitter,"");',
+    '    html+=inputField("f_ig","Instagram",d.instagram,"");',
+    '    html+=inputField("f_fb","Facebook",d.facebook,"");',
+    '    html+=inputField("f_memo","社内メモ（公開されない）",d.memo,"");',
+    '  }',
+    '  if(s.id==="confirm"){',
+    '    var tags=[].concat(d.prefectures||[], d.field||[], d.genre||[]).join("、")||"（なし）";',
+    '    html+="<div class=\\"panel summary\\">";',
+    '    html+="<div><b>団体名</b>"+esc(d.name||"（未入力）")+"</div>";',
+    '    html+="<div><b>住所</b>"+esc(d.address||"（なし）")+"</div>";',
+    '    html+="<div><b>タグ</b>"+esc(tags)+"</div>";',
+    '    html+="<div><b>緯度経度</b>"+esc((d.lat||d.lng)?(d.lat+" , "+d.lng):"（なし）")+"</div>";',
+    '    html+="<div><b>一言</b>"+esc(d.explanation||"（なし）")+"</div>";',
+    '    html+="<div><b>モード</b>"+(STATE.mode==="edit"?("行"+STATE.row+"を更新"):"新規行に追加")+"</div>";',
+    '    html+="</div>";',
+    '  }',
+    '  document.getElementById("body").innerHTML=html;',
+    '  var actions="";',
+    '  if(STEP>0) actions+="<button type=\\"button\\" class=\\"btn-back\\" id=\\"back\\">戻る</button>";',
+    '  if(STEP<STEPS.length-1) actions+="<button type=\\"button\\" class=\\"btn-next\\" id=\\"next\\">次へ</button>";',
+    '  else actions+="<button type=\\"button\\" class=\\"btn-save\\" id=\\"save\\">シートに保存</button>";',
+    '  document.getElementById("actions").innerHTML=actions;',
+    '  var back=document.getElementById("back"); if(back) back.onclick=function(){ harvest(); STEP--; render(); };',
+    '  var next=document.getElementById("next"); if(next) next.onclick=function(){ if(!validate()) return; harvest(); STEP++; render(); };',
+    '  var save=document.getElementById("save"); if(save) save.onclick=doSave;',
+    '}',
+    'function doSave(){',
+    '  harvest();',
+    '  if(!String(STATE.draft.name||"").trim()){ setMsg("団体名が空です。①に戻って入力してください", true); return; }',
+    '  var btn=document.getElementById("save");',
+    '  btn.disabled=true; setMsg("保存中…");',
+    '  google.script.run',
+    '    .withSuccessHandler(function(res){',
+    '      setMsg((res&&res.message)||"保存しました");',
+    '      setTimeout(function(){ google.script.host.close(); }, 900);',
+    '    })',
+    '    .withFailureHandler(function(err){',
+    '      btn.disabled=false;',
+    '      setMsg(String(err&&err.message||err), true);',
+    '    })',
+    '    .savePlaceWizard({ mode: STATE.mode, row: STATE.row, draft: STATE.draft });',
+    '}',
+    'try{ render(); }catch(err){',
+    '  document.getElementById("body").textContent="表示エラー: "+(err&&err.message||err);',
+    '  document.getElementById("msg").className="msg err";',
+    '  document.getElementById("msg").textContent=String(err&&err.message||err);',
+    '}',
+    '</script></body></html>',
+  ].join('');
+}
+
+// ---------------------------------------------------------------------------
 // シート整備
 // ---------------------------------------------------------------------------
 
 function setupSheets() {
   assertAdmin_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
+  var sheet = ensureDataSheet_() || ss.insertSheet(SHEET_NAME);
   sheet.setName(SHEET_NAME);
 
   // 保護があるとヘッダー更新などが失敗するため、いったん外す
@@ -420,10 +852,10 @@ function setupSheets() {
   sheet.setColumnWidth(COL.memo, 140);
 
   sheet.getRange(1, COL.prefectures).setNote(
-    'ここには直接書きません。「居場所マップ → この行のタグを編集」から選んでください'
+    '直接入力不可。「案内つきで編集」または「タグだけ編集」から'
   );
-  sheet.getRange(1, COL.field).setNote('直接入力不可。メニュー「この行のタグを編集」から');
-  sheet.getRange(1, COL.genre).setNote('直接入力不可。メニュー「この行のタグを編集」から');
+  sheet.getRange(1, COL.field).setNote('直接入力不可。「案内つきで編集」または「タグだけ編集」から');
+  sheet.getRange(1, COL.genre).setNote('直接入力不可。「案内つきで編集」または「タグだけ編集」から');
   sheet.getRange(1, COL.id).setNote('管理者専用');
   sheet.getRange(1, COL.confirmed).setNote('管理者専用。内容確認後にチェック');
   sheet.getRange(1, COL.status).setNote('自動更新');
@@ -443,17 +875,18 @@ function setupSheets() {
 
   SpreadsheetApp.getUi().alert(
     'シートを整えました',
-    '・黄色い列（A〜D）は管理者用です\n' +
+    '・まずはメニュー「新規「福祉」を追加（案内つき）」\n' +
+      '・データタブ名は「福祉」（旧「居場所」は自動でリネーム）\n' +
+      '・黄色い列（A〜D）は管理者用です\n' +
       '・水色の「変更あり」は編集者用です\n' +
-      '・紫色の列（都道府県・分野・カテゴリ）はメニューから編集\n' +
-      '・色分けとステータスの色も整えました\n' +
+      '・紫色の列は案内つき編集 / タグ編集から\n' +
       '・くわしくは「はじめての方へ」タブへ',
     SpreadsheetApp.getUi().ButtonSet.OK
   );
 }
 
 /**
- * 居場所シートの見た目（色・交互行・条件付き書式・タブ色）
+ * 「福祉」シートの見た目（色・交互行・条件付き書式・タブ色）
  * さぽちむっぽい緑基調で、列の役割が一目で分かるようにする。
  */
 function applyPlacesSheetDesign_(sheet) {
@@ -503,7 +936,10 @@ function applyPlacesSheetDesign_(sheet) {
   sheet.getRange(2, COL.prefectures, dataRows, 3).setBackground('#F3E5F5').setFontColor('#6A1B9A');
 
   sheet.getRange(2, COL.name, dataRows, 1).setFontWeight('bold');
-  sheet.setFrozenColumns(COL.changed);
+
+  // A〜D をグループ化してデフォルト折りたたみ。固定は「変更あり＋団体名」まで
+  // （Sheets は左端からしか列固定できないため、A〜Dは畳んで邪魔にしない）
+  ensureAdminColumnsGroupedAndCollapsed_(sheet);
 
   sheet.clearConditionalFormatRules();
   var rules = [];
@@ -556,8 +992,63 @@ function applyPlacesSheetDesign_(sheet) {
   sheet.setConditionalFormatRules(rules);
 
   sheet.getRange(1, COL.name).setNote(
-    '色の意味\nベージュ: 管理者用\n水色: 変更あり（編集者）\n緑ヘッダー: 直接編集OK\n紫ヘッダー: タグ（メニューから編集・直接入力不可）\n行が薄い緑: 変更ありオン'
+    '色の意味\nベージュ: 管理者用（通常は折りたたみ）\n水色: 変更あり（編集者）\n緑ヘッダー: 直接編集OK\n紫ヘッダー: タグ（メニューから）\n行が薄い緑: 変更ありオン\n\n列見出し左の「＋」で管理列（A〜D）をひらけます'
   );
+}
+
+/**
+ * A〜D（管理列）を1グループにし、折りたたんだうえで
+ * 「変更あり」「団体名」までを固定列にする。
+ */
+function ensureAdminColumnsGroupedAndCollapsed_(sheet) {
+  if (!sheet) return;
+
+  try {
+    sheet.expandAllColumnGroups();
+  } catch (e) {}
+
+  // 既存グループを外してから付け直す（setup のたびにネストしないため）
+  for (var depth = 5; depth >= 1; depth--) {
+    for (var col = 1; col <= 4; col++) {
+      try {
+        var existing = sheet.getColumnGroup(col, depth);
+        if (existing) existing.remove();
+      } catch (e2) {}
+    }
+  }
+
+  sheet.getRange(1, 1, 1, 4).shiftColumnGroupDepth(1);
+  try {
+    var group = sheet.getColumnGroup(1, 1);
+    if (group) group.collapse();
+  } catch (e3) {}
+
+  // 固定: A〜D（折りたたみ）+ 変更あり + 団体名
+  sheet.setFrozenColumns(COL.name);
+}
+
+function collapseAdminColumns() {
+  assertAdmin_();
+  var sheet = getPlacesSheet_();
+  ensureAdminColumnsGroupedAndCollapsed_(sheet);
+  SpreadsheetApp.getActive().toast('管理列（A〜D）を折りたたみました', MENU_NAME, 5);
+}
+
+function expandAdminColumns() {
+  assertAdmin_();
+  var sheet = getPlacesSheet_();
+  try {
+    var group = sheet.getColumnGroup(1, 1);
+    if (group) group.expand();
+    else ensureAdminColumnsGroupedAndCollapsed_(sheet);
+  } catch (e) {
+    ensureAdminColumnsGroupedAndCollapsed_(sheet);
+    try {
+      sheet.getColumnGroup(1, 1).expand();
+    } catch (e2) {}
+  }
+  sheet.setFrozenColumns(COL.name);
+  SpreadsheetApp.getActive().toast('管理列（A〜D）をひらきました', MENU_NAME, 5);
 }
 
 /** 旧レイアウト（E列が団体名）なら「変更あり」列を挿入してずらす */
@@ -665,43 +1156,40 @@ function ensureBeginnerSheet_(ss) {
   sheet.clear();
 
   var lines = [
-    ['はじめての方へ（居場所シート）'],
+    ['はじめての方へ（「福祉」シート）'],
     [''],
-    ['サイトに載せる居場所の情報を、いっしょに整えていくシートです。'],
-    ['まずは下の手順どおりで大丈夫です。'],
-    [''],
-    ['━━━━━━━━━━━━━━━━━━━━━━━━'],
-    ['基本の流れ'],
-    ['━━━━━━━━━━━━━━━━━━━━━━━━'],
-    [''],
-    ['① 下のタブ「居場所」を開く'],
-    ['② 直したい行を編集する（団体名、住所、解説、URL、メモなど）'],
-    ['③ 都道府県・分野・カテゴリ（紫色の列）を変えるとき'],
-    ['　・紫色の列には直接書きません'],
-    ['　・その行をクリック'],
-    ['　・上メニュー「居場所マップ」→「この行のタグを編集」'],
-    ['　・チェックを付け外し →「シートに反映」'],
-    ['　・欲しい分野・カテゴリがリストにないときは、やまちゃんに連絡してください'],
-    ['④ 編集できたら、青い列「変更あり」にチェックを入れる'],
-    ['⑤ 管理者に「直しました」と一声かける'],
-    [''],
-    ['（セルを編集したりタグを保存すると、「変更あり」は自動でオンになることもあります）'],
+    ['サイトに載せる「福祉」の情報を、いっしょに整えていくシートです。'],
+    ['説明書を全部読む必要はありません。メニューの案内に従ってください。'],
     [''],
     ['━━━━━━━━━━━━━━━━━━━━━━━━'],
-    ['緯度・経度の入れ方'],
+    ['いちばんかんたん（おすすめ）'],
     ['━━━━━━━━━━━━━━━━━━━━━━━━'],
     [''],
-    ['地図にピンを置くための数字です。次の手順でコピーできます。'],
+    ['■ 新しく足すとき'],
+    ['　上メニュー「福祉」マップ → 新規「福祉」を追加（案内つき）'],
+    ['　画面の指示どおりに「次へ」で進め、最後に「シートに保存」'],
     [''],
-    ['1. パソコンで Google マップ（https://maps.google.com/）を開く'],
-    ['2. 居場所の住所や名前で検索する'],
-    ['3. 地図上のピン（またはだいたいの位置）を右クリックする'],
-    ['4. メニューのいちばん上に「35.xxxx, 135.xxxx」のような数字が出る'],
-    ['　・左側が緯度、右側が経度です'],
-    ['5. その数字をクリックするとコピーできます'],
-    ['6. シートの「緯度」「経度」列にそれぞれ貼り付ける'],
+    ['■ すでにある行を直すとき'],
+    ['　直したい行をクリック'],
+    ['　「福祉」マップ → この行を案内つきで編集'],
     [''],
-    ['スマホの場合は表示が少し違うことがあります。わからなければ空欄のままでもOKです。'],
+    ['■ 都道府県・分野・カテゴリだけ直すとき'],
+    ['　その行をクリック → この行のタグだけ編集'],
+    ['　（紫色の列には直接書きません）'],
+    [''],
+    ['保存すると「変更あり」がオンになります。管理者に一声かけてください。'],
+    ['欲しい分野・カテゴリがリストにないときは、やまちゃんに連絡してください。'],
+    [''],
+    ['━━━━━━━━━━━━━━━━━━━━━━━━'],
+    ['セルを直接いじる場合'],
+    ['━━━━━━━━━━━━━━━━━━━━━━━━'],
+    [''],
+    ['白いセル（団体名、住所、解説、URL、メモなど）は直接編集できます。'],
+    ['編集したら青い「変更あり」がオンになっているか確認 → 管理者に連絡。'],
+    [''],
+    ['緯度・経度は案内つき編集の③でも入れられます。'],
+    ['手元でやるなら Google マップで場所を右クリック → いちばん上の数字をコピー。'],
+    ['「35.xxxx, 135.xxxx」を緯度欄にそのまま貼ってもOKです。'],
     [''],
     ['━━━━━━━━━━━━━━━━━━━━━━━━'],
     ['黄色い列について'],
@@ -711,13 +1199,11 @@ function ensureBeginnerSheet_(ss) {
     ['ここは触らなくて大丈夫です（管理者だけが使います）。'],
     [''],
     ['━━━━━━━━━━━━━━━━━━━━━━━━'],
-    ['新しい居場所を足すとき'],
+    ['新しい「福祉」を足すとき'],
     ['━━━━━━━━━━━━━━━━━━━━━━━━'],
     [''],
-    ['1. 「居場所」のいちばん下の空行に団体名などを書く'],
-    ['2. タグは「この行のタグを編集」で選ぶ'],
-    ['3. 「変更あり」にチェック → 管理者に連絡'],
-    ['　（microCMS_ID は空のままで大丈夫です）'],
+    ['「福祉」マップ → 新規「福祉」を追加（案内つき）がおすすめです。'],
+    ['（microCMS_ID は空のままで大丈夫です）'],
     [''],
     ['困ったときは、近くの人や管理者に気軽に聞いてください。'],
   ];
@@ -1041,7 +1527,7 @@ function isAdminUser_() {
 
   if (!email) {
     try {
-      var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+      var sheet = ensureDataSheet_();
       if (!sheet) return true;
       var cell = sheet.getRange(1, COL.id);
       var v = cell.getValue();
@@ -1087,7 +1573,7 @@ function rememberCurrentUserAsAdmin_() {
 
 function applyProtections_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var places = ss.getSheetByName(SHEET_NAME);
+  var places = ensureDataSheet_();
   if (places) {
     removeOurProtections_(places);
     var lastRow = Math.max(places.getMaxRows(), 2);
@@ -1175,10 +1661,29 @@ function removeOurProtections_(sheet) {
 // ヘルパー
 // ---------------------------------------------------------------------------
 
+/** 旧名「居場所」があれば「福祉」にリネームして返す */
+function ensureDataSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if (sheet) return sheet;
+  var legacy = ss.getSheetByName(SHEET_NAME_LEGACY);
+  if (legacy) {
+    legacy.setName(SHEET_NAME);
+    return legacy;
+  }
+  return null;
+}
+
+function isDataSheetName_(name) {
+  return name === SHEET_NAME || name === SHEET_NAME_LEGACY;
+}
+
 function getPlacesSheet_() {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  var sheet = ensureDataSheet_();
   if (!sheet) {
-    SpreadsheetApp.getUi().alert('「' + SHEET_NAME + '」がありません。「シートを整える」を先に実行してください。');
+    SpreadsheetApp.getUi().alert(
+      '「' + SHEET_NAME + '」シートがありません。「シートを整える」を先に実行してください。'
+    );
     throw new Error('シートなし');
   }
   return sheet;

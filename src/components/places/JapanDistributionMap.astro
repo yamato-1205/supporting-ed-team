@@ -1,6 +1,7 @@
 ---
 import mapSvg from "../../assets/places/japan/prefectures.svg?raw";
-import { countByPrefecture } from "../../data/places";
+import bubbleMark from "../../assets/bubbles/bubble-1.png";
+import { countByPrefecture, countOnline, PLACES_PAGE } from "../../data/places";
 import type { Location } from "../../lib/microcms";
 
 interface Props {
@@ -9,27 +10,38 @@ interface Props {
 
 const { locations } = Astro.props;
 const counts = Object.fromEntries(countByPrefecture(locations));
+const onlineCount = countOnline(locations);
 ---
 
 <div
   id="japan-dist"
   class="japan-dist mx-auto w-full max-w-lg"
   data-counts={JSON.stringify(counts)}
+  data-online-count={onlineCount}
+  data-online-tag={PLACES_PAGE.onlineTag}
+  data-view="national"
 >
-  <div class="mb-2 flex items-center justify-between gap-3 px-1">
-    <button
-      type="button"
-      class="text-small font-bold text-[var(--color-primary)] underline-offset-2 hover:underline"
-      data-back-national
-      hidden
-    >
-      全国へ
-    </button>
-    <p data-map-caption class="ml-auto text-small font-bold text-[var(--color-primary)]"></p>
-  </div>
   <div class="japan-frame relative overflow-hidden rounded-2xl bg-[var(--color-background)]">
     <div class="japan-svg" set:html={mapSvg} />
     <div data-labels class="pointer-events-none absolute inset-0"></div>
+    {
+      onlineCount > 0 && (
+        <button
+          type="button"
+          class="online-bubble place-online-btn"
+          data-filter-type="tag"
+          data-filter-value={PLACES_PAGE.onlineTag}
+          aria-pressed="false"
+          aria-label={`オンライン ${onlineCount}件`}
+        >
+          <img src={bubbleMark.src} alt="" class="online-bubble__img" />
+          <span class="online-bubble__text">
+            <span class="online-bubble__count">{onlineCount}</span>
+            <span class="online-bubble__name">オンライン</span>
+          </span>
+        </button>
+      )
+    }
   </div>
   <p class="mt-2 text-center text-[0.65rem] text-black/40">地図データ: Geolonia</p>
 </div>
@@ -108,5 +120,81 @@ const counts = Object.fromEntries(countByPrefecture(locations));
     font-weight: 700;
     line-height: 1.3;
     white-space: nowrap;
+  }
+
+  .online-bubble {
+    position: absolute;
+    right: 7%;
+    bottom: 9%;
+    z-index: 3;
+    width: 4.75rem;
+    height: 4.75rem;
+    border: 0;
+    padding: 0;
+    background: none;
+    cursor: pointer;
+    transition: opacity 0.35s ease;
+    animation: online-bubble-float 4.8s ease-in-out infinite;
+  }
+
+  .online-bubble__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  .online-bubble__text {
+    position: absolute;
+    inset: 22% 12% 26%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #3f5c40;
+    font-weight: 700;
+    line-height: 1.05;
+    pointer-events: none;
+  }
+
+  .online-bubble__count {
+    font-size: 0.95rem;
+  }
+
+  .online-bubble__name {
+    font-size: 0.58rem;
+    letter-spacing: 0.02em;
+  }
+
+  .online-bubble[aria-pressed="true"] .online-bubble__img {
+    filter: saturate(1.2) brightness(0.92);
+  }
+
+  .online-bubble:focus-visible {
+    outline: 2px solid #3f5c40;
+    outline-offset: 2px;
+    border-radius: 999px;
+  }
+
+  .japan-dist[data-view="region"] .online-bubble {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @keyframes online-bubble-float {
+    0%,
+    100% {
+      transform: translateY(0) rotate(-3deg);
+    }
+    50% {
+      transform: translateY(-8px) rotate(4deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .online-bubble {
+      animation: none;
+    }
   }
 </style>
