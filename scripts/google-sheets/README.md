@@ -78,8 +78,10 @@
 
 1. Apps Script に `sns-posts` ファイルを追加して貼る
 2. 既存の `onOpen` の末尾に `addSnsMenu_();` を1行足す（置き換えない）
-3. Script Properties に `SNS_GITHUB_TOKEN`（Contents 更新用）
+3. Script Properties に `SNS_GITHUB_TOKEN`（Contents 更新用。対象 repo は `yamato-1205/supporting-ed-team`）
 4. シート再読み込み → メニュー「SNS掲載」→「準備」→「シートを整える」
 5. 黄色セルに投稿URL →「サイトに反映」
+
+成功時は黄色セルと「直近」行を、採用した正規化URLに揃える。GitHub が既に同じでもシートだけ同期する。
 
 ビルドはシート CSV を読む。読めない・空・投稿以外は `src/data/featured-posts.json` の直近を使う。

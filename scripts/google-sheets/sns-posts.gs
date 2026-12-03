@@ -26,7 +26,7 @@ function addSnsMenu_() {
 
 var SNS_SHEET_NAME = 'SNS掲載';
 var SNS_MARKER = 'sapochimu-sns-posts';
-var SNS_REPO = 'yamato-1205/sapochimu-hp';
+var SNS_REPO = 'yamato-1205/supporting-ed-team';
 var SNS_JSON_PATH = 'src/data/featured-posts.json';
 var SNS_BRANCH = 'main';
 var SNS_TOKEN_KEY = 'SNS_GITHUB_TOKEN';
@@ -47,36 +47,14 @@ var SNS_SEED = {
   instagram: 'https://www.instagram.com/p/DW0jLfegRoj/',
 };
 
-function setupSnsSheet() {
-  assertAdmin_();
-  var sheet = ensureSnsSheet_();
-  var xCell = sheet.getRange(SNS_ROW.x, 2);
-  var igCell = sheet.getRange(SNS_ROW.instagram, 2);
-  if (!String(xCell.getDisplayValue() || '').trim()) xCell.setValue(SNS_SEED.x);
-  if (!String(igCell.getDisplayValue() || '').trim()) igCell.setValue(SNS_SEED.instagram);
-
-  var savedX = sheet.getRange(SNS_ROW.savedX, 2);
-  var savedIg = sheet.getRange(SNS_ROW.savedInstagram, 2);
-  if (!normalizeSnsX_(savedX.getDisplayValue())) savedX.setValue(SNS_SEED.x);
-  if (!normalizeSnsInstagram_(savedIg.getDisplayValue())) savedIg.setValue(SNS_SEED.instagram);
-
-  sheet.getRange(SNS_ROW.result, 2).setValue('シートを整えました。黄色のセルを編集して「サイトに反映」');
-  SpreadsheetApp.getUi().alert(
-    'SNS掲載のシートを整えました',
-    '黄色のセルに投稿URLを貼り、「SNS掲載」→「サイトに反映」を押してください。\n' +
-      'GitHubトークンが未設定なら「準備」→「設定」も先に行います。',
-    SpreadsheetApp.getUi().ButtonSet.OK
-  );
-}
-
 function openSnsSettings() {
-  assertAdmin_();
+  assertSnsAdmin_();
   var props = PropertiesService.getScriptProperties();
   var ui = SpreadsheetApp.getUi();
   var current = props.getProperty(SNS_TOKEN_KEY) ? '設定済み' : '未設定';
   var res = ui.prompt(
     '設定: GitHubトークン',
-    'さぽちむHP（yamato-1205/sapochimu-hp）の Contents を更新できるトークンです。\n' +
+    'さぽちむHP（' + SNS_REPO + '）の Contents を更新できるトークンです。\n' +
       '現在: ' +
       current +
       '\n空欄なら変更しません。',
@@ -96,7 +74,9 @@ function pushSnsPostsToSite() {
     ui.alert(
       'GitHubトークンが未設定です',
       '準備 → 設定（GitHubトークン）を先に実行してください。\n' +
-        'トークンがないと、直近のURLをサイト側に残せません。',
+        'トークンがないと、直近のURLをサイト側に残せません。\n' +
+        '対象リポジトリ: ' +
+        SNS_REPO,
       ui.ButtonSet.OK
     );
     return;
@@ -109,6 +89,9 @@ function pushSnsPostsToSite() {
     ui.alert('SNS掲載タブがありません', String(error.message || error), ui.ButtonSet.OK);
     return;
   }
+
+  sheet.getRange(SNS_ROW.result, 2).setValue('反映中…');
+  SpreadsheetApp.flush();
 
   var previous = previousSnsPosts_(sheet, token);
   var rawX = sheet.getRange(SNS_ROW.x, 2).getDisplayValue();
@@ -132,35 +115,83 @@ function pushSnsPostsToSite() {
   }
 
   var changed = nextX !== previous.x || nextIg !== previous.instagram;
-  if (!changed) {
-    var sameMessage = '掲載中のURLと同じです。サイトはそのままです。';
-    if (notes.length) sameMessage = notes.join('\n') + '\n' + sameMessage;
-    sheet.getRange(SNS_ROW.result, 2).setValue(sameMessage);
-    ui.alert('変更なし', sameMessage, ui.ButtonSet.OK);
-    return;
+  var commitStatus = 'unchanged';
+
+  if (changed) {
+    try {
+      commitStatus = commitSnsPosts_(token, { x: nextX, instagram: nextIg });
+    } catch (error) {
+      var fail = 'サイトには反映できませんでした。直近URLは変えていません。\n' + (error.message || error);
+      sheet.getRange(SNS_ROW.result, 2).setValue(fail);
+      SpreadsheetApp.flush();
+      ui.alert('反映できませんでした', fail, ui.ButtonSet.OK);
+      return;
+    }
   }
 
-  try {
-    commitSnsPosts_(token, { x: nextX, instagram: nextIg });
-  } catch (error) {
-    var fail = 'サイトには反映できませんでした。直近URLは変えていません。\n' + (error.message || error);
-    sheet.getRange(SNS_ROW.result, 2).setValue(fail);
-    ui.alert('反映できませんでした', fail, ui.ButtonSet.OK);
-    return;
-  }
+  // 成功時は黄色・直近を「採用したURL」に必ず揃える（正規化やフォールバック後）
+  syncSnsSheetUrls_(sheet, nextX, nextIg);
 
-  if (normalizeSnsX_(rawX)) sheet.getRange(SNS_ROW.x, 2).setValue(nextX);
-  if (normalizeSnsInstagram_(rawIg)) sheet.getRange(SNS_ROW.instagram, 2).setValue(nextIg);
-  sheet.getRange(SNS_ROW.savedX, 2).setValue(nextX);
-  sheet.getRange(SNS_ROW.savedInstagram, 2).setValue(nextIg);
+  var message;
+  if (!changed || commitStatus === 'unchanged') {
+    message =
+      '掲載中のURLと同じです。シートの黄色セルと直近を現在の掲載URLに揃えました。サイトはそのままです。';
+  } else {
+    message = '反映しました。GitHub に保存済みです。1〜2分でトップの埋め込みが入れ替わります。';
+  }
+  if (notes.length) message = notes.join('\n') + '\n' + message;
+  message += '\n直近X: ' + nextX + '\n直近Instagram: ' + nextIg;
+
+  sheet.getRange(SNS_ROW.result, 2).setValue(message.replace(/\n/g, ' / '));
+  SpreadsheetApp.flush();
+  ui.alert(changed && commitStatus !== 'unchanged' ? 'サイトに反映しました' : '同期しました', message, ui.ButtonSet.OK);
+}
+
+/** 黄色セルと直近行を、採用した正規化URLに揃える */
+function syncSnsSheetUrls_(sheet, x, ig) {
+  sheet.getRange(SNS_ROW.x, 2).setValue(x);
+  sheet.getRange(SNS_ROW.instagram, 2).setValue(ig);
+  sheet.getRange(SNS_ROW.savedX, 2).setValue(x);
+  sheet.getRange(SNS_ROW.savedInstagram, 2).setValue(ig);
   sheet.getRange(SNS_ROW.savedAt, 2).setValue(
     Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm')
   );
+}
 
-  var message = '反映しました。1〜2分でトップの埋め込みが入れ替わります。';
-  if (notes.length) message = notes.join('\n') + '\n' + message;
-  sheet.getRange(SNS_ROW.result, 2).setValue(message);
-  ui.alert('サイトに反映しました', message + '\n\nX: ' + nextX + '\nInstagram: ' + nextIg, ui.ButtonSet.OK);
+/** location-sync の assertAdmin_ が無い単体貼り付けでも動く */
+function assertSnsAdmin_() {
+  if (typeof assertAdmin_ === 'function') {
+    assertAdmin_();
+    return;
+  }
+  var email = Session.getActiveUser().getEmail() || '';
+  if (!email) {
+    throw new Error('管理者のGoogleアカウントで開き直してください');
+  }
+}
+
+function setupSnsSheet() {
+  assertSnsAdmin_();
+  var sheet = ensureSnsSheet_();
+  var xCell = sheet.getRange(SNS_ROW.x, 2);
+  var igCell = sheet.getRange(SNS_ROW.instagram, 2);
+  if (!String(xCell.getDisplayValue() || '').trim()) xCell.setValue(SNS_SEED.x);
+  if (!String(igCell.getDisplayValue() || '').trim()) igCell.setValue(SNS_SEED.instagram);
+
+  var savedX = sheet.getRange(SNS_ROW.savedX, 2);
+  var savedIg = sheet.getRange(SNS_ROW.savedInstagram, 2);
+  if (!normalizeSnsX_(savedX.getDisplayValue())) savedX.setValue(SNS_SEED.x);
+  if (!normalizeSnsInstagram_(savedIg.getDisplayValue())) savedIg.setValue(SNS_SEED.instagram);
+
+  sheet.getRange(SNS_ROW.result, 2).setValue('シートを整えました。黄色のセルを編集して「サイトに反映」');
+  SpreadsheetApp.getUi().alert(
+    'SNS掲載のシートを整えました',
+    '黄色のセルに投稿URLを貼り、「SNS掲載」→「サイトに反映」を押してください。\n' +
+      'GitHubトークンが未設定なら「準備」→「設定」も先に行います。\n' +
+      '対象リポジトリ: ' +
+      SNS_REPO,
+    SpreadsheetApp.getUi().ButtonSet.OK
+  );
 }
 
 function ensureSnsSheet_() {
@@ -234,6 +265,7 @@ function fetchRemoteSnsPosts_(token) {
   }
 }
 
+/** @returns {'updated'|'created'|'unchanged'} */
 function commitSnsPosts_(token, posts) {
   var body =
     JSON.stringify(
@@ -258,7 +290,7 @@ function commitSnsPosts_(token, posts) {
     var remote = JSON.parse(decodeSnsGithub_(meta.content));
     var remoteX = normalizeSnsX_(remote.x);
     var remoteIg = normalizeSnsInstagram_(remote.instagram);
-    if (remoteX === posts.x && remoteIg === posts.instagram) return;
+    if (remoteX === posts.x && remoteIg === posts.instagram) return 'unchanged';
   } else if (code !== 404) {
     throw new Error(snsGithubError_('確認', current));
   }
@@ -277,9 +309,11 @@ function commitSnsPosts_(token, posts) {
     payload: JSON.stringify(payload),
     muteHttpExceptions: true,
   });
-  if (saved.getResponseCode() < 200 || saved.getResponseCode() >= 300) {
+  var savedCode = saved.getResponseCode();
+  if (savedCode < 200 || savedCode >= 300) {
     throw new Error(snsGithubError_('保存', saved));
   }
+  return sha ? 'updated' : 'created';
 }
 
 function snsGithubUrl_() {

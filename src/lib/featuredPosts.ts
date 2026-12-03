@@ -8,7 +8,7 @@ import {
 } from "./featuredPostSheet.mjs";
 
 const CACHE_PATH = path.join(process.cwd(), "src", "data", "featured-posts.json");
-const REPO = "yamato-1205/sapochimu-hp";
+const REPO = "yamato-1205/supporting-ed-team";
 const CACHE_REPO_PATH = "src/data/featured-posts.json";
 
 export type FeaturedPosts = {
